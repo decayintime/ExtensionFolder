@@ -6,9 +6,12 @@ export function setup() {
   try { Object.assign(state, JSON.parse(localStorage.getItem(KEY))); } catch { /* first run */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* blocked */ } };
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-  const css = el('style', { textContent: `.xf-h,.xf-t{box-sizing:border-box;width:100%;flex:none;grid-column:1/-1;font:inherit;border-radius:10px;border:1px solid var(--lumiverse-border,#444);background:var(--lumiverse-fill-subtle,#222);color:var(--lumiverse-text,#eee)}
-.xf-h{padding:14px;text-align:left;font-weight:600;margin:4px 0}.xf-t{padding:10px;margin:4px 0}
-.xf-t summary{padding:4px}.xf-t select,.xf-t input,.xf-t button{width:100%;box-sizing:border-box;margin-top:8px;min-height:42px;font-size:16px;border-radius:8px;border:1px solid var(--lumiverse-border,#444);background:var(--lumiverse-bg,#1a1a1c);color:inherit;padding:8px}
+  const css = el('style', { textContent: `.xf-h,.xf-t{box-sizing:border-box;width:100%;flex:none;grid-column:1/-1;font:inherit;font-size:14px;background:none;border:0;border-bottom:1px solid var(--lumiverse-border,#444);border-radius:0;color:var(--lumiverse-text,#eee)}
+.xf-h{display:flex;align-items:center;gap:8px;min-height:38px;padding:6px 4px;text-align:left;font-weight:500;cursor:pointer}
+.xf-h::before{content:'›';width:10px;opacity:.6;transition:transform .15s}.xf-h[aria-expanded=true]::before{transform:rotate(90deg)}
+.xf-h span{margin-left:auto;font-size:12px;opacity:.55}
+.xf-t{padding:8px 4px}.xf-t summary{font-size:12px;opacity:.7;cursor:pointer}
+.xf-t select,.xf-t input,.xf-t button{width:100%;box-sizing:border-box;margin-top:8px;min-height:38px;font-size:16px;border-radius:6px;border:1px solid var(--lumiverse-border,#444);background:var(--lumiverse-bg,#1a1a1c);color:inherit;padding:6px 8px}
 .xf-hide{display:none!important}` });
   document.head.append(css);
 
@@ -69,8 +72,10 @@ export function setup() {
         h.onclick = () => { state.open = state.open.includes(k) ? state.open.filter(x => x !== k) : [...state.open, k]; save(); run(); };
         headers.set(k, h);
       }
-      const label = `${open ? '▾' : '▸'} ${g.folder} (${g.items.length})`;
-      if (h.textContent !== label) h.textContent = label;
+      const sig = `${g.folder}|${g.items.length}`;
+      if (h.dataset.sig !== sig) { h.dataset.sig = sig; h.replaceChildren(g.folder, el('span', { textContent: String(g.items.length) })); }
+      h.setAttribute('aria-expanded', String(open));
+      h.style.marginTop = `-${parseFloat(style.rowGap) || 0}px`; // rows sit flush, divided by hairlines
       h.style.order = String(order++);
       if (h.parentElement !== list) list.append(h);
       used.add(h);
