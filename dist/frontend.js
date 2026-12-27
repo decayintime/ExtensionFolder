@@ -1,91 +1,100 @@
-const KEY = 'extension_folders_v1';
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-const low = s => String(s).trim().toLowerCase();
-const creator = x => String(x.author || /github\.com\/([^/]+)/i.exec(x.github || '')?.[1] || 'Unknown').trim();
+const KEY = 'extension_folders_v2';
+const BY = /^\s*v\d[\w.+-]*\s*by\s+(.+?)\s*(?:Operator|User)?\s*$/i;
 
-export function group(list, moves = {}, query = '') {
-  const map = new Map(), q = low(query);
-  for (const x of list) {
-    const name = moves[x.identifier || x.id] || creator(x);
-    if (q && !low(`${x.name} ${name}`).includes(q)) continue;
-    const k = low(name);
-    if (!map.has(k)) map.set(k, { key: k, name, items: [] });
-    map.get(k).items.push(x);
-  }
-  const out = [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  out.forEach(f => f.items.sort((a, b) => String(a.name).localeCompare(String(b.name))));
-  return out;
-}
-
-export function setup(ctx) {
-  const state = { moves: {}, folders: [], open: [], ...load() };
+export function setup() {
+  let state = { moves: {}, open: [] };
+  try { Object.assign(state, JSON.parse(localStorage.getItem(KEY))); } catch { /* first run */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* blocked */ } };
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-
-  const tab = ctx.ui.registerDrawerTab({
-    id: 'extfolders', title: 'Extension Folders', shortName: 'Folders', headerTitle: 'Extension Folders',
-    description: 'Extensions grouped by creator', keywords: ['extensions', 'folders', 'sort'],
-    iconSvg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
-  });
-  const css = el('style', { textContent: `.xf{display:flex;flex-direction:column;gap:8px;padding:10px;font-size:14px}
-.xf input,.xf select,.xf button{font:inherit;font-size:16px;min-height:42px;padding:8px;border-radius:10px;border:1px solid var(--lumiverse-border,#444);background:var(--lumiverse-fill-subtle,#222);color:var(--lumiverse-text,#eee);box-sizing:border-box}
-.xf details{border:1px solid var(--lumiverse-border,#444);border-radius:10px}
-.xf summary{padding:13px;font-weight:600;cursor:pointer}
-.xf .row{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px;border-top:1px solid var(--lumiverse-border,#444)}
-.xf .row>div{min-width:0;overflow-wrap:anywhere}.xf .row select{width:110px;flex:none}.xf small{display:block;opacity:.65}` });
+  const css = el('style', { textContent: `.xf-h,.xf-t{box-sizing:border-box;width:100%;flex:none;grid-column:1/-1;font:inherit;border-radius:10px;border:1px solid var(--lumiverse-border,#444);background:var(--lumiverse-fill-subtle,#222);color:var(--lumiverse-text,#eee)}
+.xf-h{padding:14px;text-align:left;font-weight:600;margin:4px 0}.xf-t{padding:10px;margin:4px 0}
+.xf-t summary{padding:4px}.xf-t select,.xf-t input,.xf-t button{width:100%;box-sizing:border-box;margin-top:8px;min-height:42px;font-size:16px;border-radius:8px;border:1px solid var(--lumiverse-border,#444);background:var(--lumiverse-bg,#1a1a1c);color:inherit;padding:8px}
+.xf-hide{display:none!important}` });
   document.head.append(css);
 
-  let list = [];
-  const search = el('input', { type: 'search', placeholder: 'Search name or creator', oninput: () => draw() });
-  const add = el('input', { placeholder: 'New folder name' });
-  const body = el('div', { className: 'xf' });
-  body.style.padding = '0';
-  const addFolder = () => {
-    const n = add.value.trim();
-    if (n && !state.folders.some(f => low(f) === low(n))) state.folders.push(n);
-    add.value = ''; save(); draw();
-  };
+  // Each card holds one "v1.0 by name" line. Climb until the parent holds several: that parent is the list.
+  function findCards() {
+    const hits = [...document.querySelectorAll('div,span,p')].filter(n => BY.test(n.textContent) && ![...n.children].some(c => BY.test(c.textContent)));
+    const lists = new Map();
+    for (const hit of hits) {
+      let card = hit;
+      while (card.parentElement && card.parentElement !== document.body && hits.filter(h => card.parentElement.contains(h)).length < 2) card = card.parentElement;
+      const list = card.parentElement;
+      if (!list || list === document.body) continue;
+      let line = hit; // the name is the first non-empty sibling above the version line
+      while (line !== card && !line.previousElementSibling?.textContent.trim()) line = line.parentElement;
+      const title = (line.previousElementSibling || hit).textContent.trim();
+      if (!lists.has(list)) lists.set(list, []);
+      lists.get(list).push({ card, title, creator: BY.exec(hit.textContent)[1] });
+    }
+    return lists;
+  }
 
-  function draw() {
-    const groups = group(list, state.moves, search.value);
-    if (!search.value) for (const f of state.folders) if (!groups.some(g => g.key === low(f))) groups.push({ key: low(f), name: f, items: [] });
-    const names = group(list, state.moves).map(g => g.name);
-    for (const f of state.folders) if (!names.some(n => low(n) === low(f))) names.push(f);
-    body.replaceChildren(...groups.map(g => {
-      const d = el('details', { open: !!search.value || state.open.includes(g.key) }, el('summary', { textContent: `${g.name} (${g.items.length})` }));
-      d.ontoggle = () => { if (search.value) return; state.open = state.open.filter(k => k !== g.key); if (d.open) state.open.push(g.key); save(); };
-      for (const x of g.items) {
-        const id = x.identifier || x.id;
-        const sel = el('select', {}, el('option', { value: '', textContent: 'Move…' }), el('option', { value: '*', textContent: 'By creator' }),
-          ...names.filter(n => low(n) !== g.key).map(n => el('option', { value: n, textContent: n })));
-        sel.onchange = () => { if (sel.value === '*') delete state.moves[id]; else if (sel.value) state.moves[id] = sel.value; save(); draw(); };
-        d.append(el('div', { className: 'row' }, el('div', {}, x.name || id, el('small', { textContent: `v${x.version || '?'}${x.enabled === false ? ' · off' : ''}` })), sel));
+  let toolbar, pick, name;
+  function buildToolbar() {
+    pick = el('select'); name = el('input', { placeholder: 'Folder name (empty = creator)' });
+    const move = el('button', { type: 'button', textContent: 'Move', onclick: () => {
+      if (!pick.value) return;
+      const n = name.value.trim();
+      if (n) state.moves[pick.value] = n; else delete state.moves[pick.value];
+      name.value = ''; save(); run();
+    } });
+    toolbar = el('details', { className: 'xf-t' }, el('summary', { textContent: 'Organize folders' }), pick, name, move);
+  }
+  buildToolbar();
+
+  const headers = new Map();
+  function arrange(list, items) {
+    const style = getComputedStyle(list);
+    if (!/flex|grid/.test(style.display)) { list.style.display = 'flex'; list.style.flexDirection = 'column'; }
+    const groups = new Map();
+    for (const it of items) {
+      const folder = state.moves[it.title] || it.creator, k = folder.toLowerCase();
+      if (!groups.has(k)) groups.set(k, { folder, items: [] });
+      groups.get(k).items.push(it);
+    }
+    const titles = items.map(i => i.title);
+    if (pick.options.length !== titles.length + 1) pick.replaceChildren(el('option', { value: '', textContent: 'Pick an extension' }), ...[...titles].sort().map(t => el('option', { value: t, textContent: t })));
+    const first = [...list.children].indexOf(items[0].card);
+    [...list.children].forEach((c, i) => { c.style.order = i < first ? '0' : '1000000'; });
+    toolbar.style.order = '1';
+    if (toolbar.parentElement !== list) list.append(toolbar);
+    const used = new Set();
+    let order = 10;
+    for (const k of [...groups.keys()].sort()) {
+      const g = groups.get(k), open = state.open.includes(k);
+      let h = headers.get(k);
+      if (!h) {
+        h = el('button', { type: 'button', className: 'xf-h' });
+        h.onclick = () => { state.open = state.open.includes(k) ? state.open.filter(x => x !== k) : [...state.open, k]; save(); run(); };
+        headers.set(k, h);
       }
-      const i = state.folders.findIndex(f => low(f) === g.key);
-      if (i >= 0) d.append(el('div', { className: 'row' }, el('button', { textContent: 'Delete folder', onclick: () => {
-        state.folders.splice(i, 1);
-        for (const k in state.moves) if (low(state.moves[k]) === g.key) delete state.moves[k];
-        save(); draw();
-      } })));
-      return d;
-    }));
+      const label = `${open ? '▾' : '▸'} ${g.folder} (${g.items.length})`;
+      if (h.textContent !== label) h.textContent = label;
+      h.style.order = String(order++);
+      if (h.parentElement !== list) list.append(h);
+      used.add(h);
+      for (const it of g.items) { it.card.style.order = String(order++); it.card.classList.toggle('xf-hide', !open); }
+    }
+    list.querySelectorAll(':scope > .xf-h').forEach(h => { if (!used.has(h)) h.remove(); });
   }
 
-  async function refresh() {
-    body.textContent = 'Loading…';
-    try {
-      const r = await fetch('/api/v1/spindle', { credentials: 'include' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
-      list = Array.isArray(j) ? j : j.data || j.extensions;
-      if (!Array.isArray(list)) throw new Error('unexpected response');
-      draw();
-    } catch (e) { body.textContent = 'Could not load extensions: ' + e.message; }
+  let timer = null;
+  const watch = () => observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  function run() {
+    timer = null;
+    observer.disconnect(); // don't react to our own edits
+    try { for (const [list, items] of findCards()) if (items.length > 1) arrange(list, items); }
+    catch (e) { console.warn('[ExtensionFolders]', e); }
+    watch();
   }
+  const observer = new MutationObserver(() => { if (!timer) timer = setTimeout(run, 200); });
+  run();
 
-  const top = el('div', { className: 'xf' }, search, add,
-    el('button', { textContent: '+ Add folder', onclick: addFolder }), el('button', { textContent: '↻ Refresh', onclick: refresh }), body);
-  tab.root.append(top);
-  refresh();
-  return () => { tab.destroy(); css.remove(); };
+  return () => {
+    observer.disconnect(); clearTimeout(timer);
+    document.querySelectorAll('.xf-h,.xf-t').forEach(n => n.remove());
+    document.querySelectorAll('.xf-hide').forEach(n => n.classList.remove('xf-hide'));
+    css.remove();
+  };
 }
