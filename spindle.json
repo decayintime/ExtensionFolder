@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "name": "Extension Folders",
+  "identifier": "extension_folders",
+  "author": "Decayintime",
+  "github": "https://github.com/decayintime/ExtensionFolders",
+  "description": "Groups your installed extensions into folders by creator, plus your own folders.",
+  "permissions": [],
+  "entry_frontend": "dist/frontend.js"
+}
